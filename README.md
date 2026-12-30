@@ -33,8 +33,12 @@ Das Profil, Berufserfahrung, Skills, Zielunternehmen und E-Mail-Vorlagen werden 
 | Variable | Beschreibung |
 |---|---|
 | `ANTHROPIC_API_KEY` | API-Key für Claude (Anschreiben + Interview-Generierung) |
-| `SECRET_KEY` | Flask Session Secret |
+| `CLAUDE_MODEL` | Optional: Claude-Modell-ID überschreiben (Standard: `claude-sonnet-5-6`) |
+| `SECRET_KEY` | Flask Session Secret. Ohne diese Variable wird bei jedem Start ein zufälliger Schlüssel erzeugt (Sessions/Flash-Messages überleben dann keinen Neustart). |
 | `SMTP_SERVER` | SMTP-Server (z.B. smtp.gmail.com) |
-| `SMTP_PORT` | SMTP-Port (z.B. 587) |
+| `SMTP_PORT` | SMTP-Port (z.B. 587 für STARTTLS oder 465 für SSL) |
 | `SMTP_USERNAME` | E-Mail-Adresse für den Versand |
 | `SMTP_PASSWORD` | App-Passwort für den E-Mail-Versand |
+| `FLASK_HOST` | Optional: IP-Bindung (Standard: `127.0.0.1`, nur lokal erreichbar) |
+| `FLASK_PORT` | Optional: Port (Standard: `5000`) |
+| `FLASK_DEBUG` | Optional: `1` aktiviert den Flask-Debugger. **Nur auf `FLASK_HOST=127.0.0.1` verwenden** – zusammen mit einer Netzwerk-Bindung ist der Debugger ein Sicherheitsrisiko (Remote Code Execution) für jeden im selben Netzwerk. |

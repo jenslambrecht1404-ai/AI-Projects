@@ -22,7 +22,7 @@
                 {{ exp.company }}
                 <span style="float:right; font-weight:600">{{ exp.start_date }}{{ ' - ' + exp.end_date if exp.end_date else ' – heute' }}</span>
             </div>
-            <div class="time-desc">{{ exp.description | replace('\n', '<br>') | safe }}</div>
+            <div class="time-desc">{{ exp.description | e | replace('\n', '<br>') | safe }}</div>
         </div>
         {% endfor %}
     </div>

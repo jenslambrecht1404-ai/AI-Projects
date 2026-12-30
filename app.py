@@ -1,5 +1,6 @@
 import json
 import os
+import secrets
 import smtplib
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
@@ -13,8 +14,16 @@ import seed_data
 
 load_dotenv()
 
+# Aktuelles Claude-Modell; per .env überschreibbar, falls Anthropic das Modell
+# irgendwann abkündigt oder ein anderes Modell gewünscht ist.
+CLAUDE_MODEL = os.getenv("CLAUDE_MODEL", "claude-sonnet-5-6")
+
 app = Flask(__name__)
-app.secret_key = os.getenv("SECRET_KEY", "dev-secret-key")
+app.secret_key = os.getenv("SECRET_KEY") or secrets.token_hex(32)
+if not os.getenv("SECRET_KEY"):
+    print("WARNUNG: Kein SECRET_KEY in der .env-Datei gesetzt. Es wird ein zufälliger "
+          "Schlüssel nur für diesen Prozess verwendet – Sessions/Flash-Messages werden "
+          "bei jedem Neustart ungültig. Für persistente Sessions SECRET_KEY in .env setzen.")
 
 STATUS_OPTIONS = [
     ("entwurf", "Entwurf"),
@@ -121,8 +130,8 @@ Beziehe dich KONKRET auf die Stellenbeschreibung und hebe die relevantesten Qual
 Gib NUR das Anschreiben aus, ohne zusätzliche Erklärungen oder Kommentare."""
 
     message = client.messages.create(
-        model="claude-sonnet-4-20250514",
-        max_tokens=2048,
+        model=CLAUDE_MODEL,
+        max_tokens=4096,
         messages=[{"role": "user", "content": prompt}],
     )
     return message.content[0].text
@@ -151,8 +160,8 @@ Antwort als JSON-Array:
 Gib NUR das JSON aus, keine Erklärungen."""
 
     message = client.messages.create(
-        model="claude-sonnet-4-20250514",
-        max_tokens=4096,
+        model=CLAUDE_MODEL,
+        max_tokens=8192,
         messages=[{"role": "user", "content": prompt}],
     )
     return message.content[0].text
@@ -180,10 +189,16 @@ def send_application_email(profile, application, template=None):
     body = application.get("cover_letter", "")
     msg.attach(MIMEText(body, "plain", "utf-8"))
 
-    with smtplib.SMTP(smtp_server, smtp_port) as server:
-        server.starttls()
-        server.login(smtp_user, smtp_pass)
-        server.send_message(msg)
+    if smtp_port == 465:
+        # Port 465 ist implizites SSL/TLS – starttls() würde hier fehlschlagen.
+        with smtplib.SMTP_SSL(smtp_server, smtp_port) as server:
+            server.login(smtp_user, smtp_pass)
+            server.send_message(msg)
+    else:
+        with smtplib.SMTP(smtp_server, smtp_port) as server:
+            server.starttls()
+            server.login(smtp_user, smtp_pass)
+            server.send_message(msg)
 
 
 # ---------- Routes: Dashboard ----------
@@ -202,8 +217,12 @@ def index():
 @app.route("/profile", methods=["GET", "POST"])
 def profile():
     if request.method == "POST":
+        full_name = request.form.get("full_name", "").strip()
+        if not full_name:
+            flash("Vollständiger Name ist ein Pflichtfeld.", "error")
+            return redirect(url_for("profile"))
         models.save_profile({
-            "full_name": request.form["full_name"],
+            "full_name": full_name,
             "email": request.form.get("email", ""),
             "phone": request.form.get("phone", ""),
             "address": request.form.get("address", ""),
@@ -240,8 +259,12 @@ def companies():
 @app.route("/companies/new", methods=["GET", "POST"])
 def new_company():
     if request.method == "POST":
+        name = request.form.get("name", "").strip()
+        if not name:
+            flash("Unternehmensname ist ein Pflichtfeld.", "error")
+            return redirect(url_for("new_company"))
         cid = models.create_target_company({
-            "name": request.form["name"],
+            "name": name,
             "city": request.form.get("city", ""),
             "country": request.form.get("country", "Deutschland"),
             "strategy": request.form.get("strategy", "de_remote"),
@@ -265,8 +288,12 @@ def edit_company(cid):
         flash("Unternehmen nicht gefunden.", "error")
         return redirect(url_for("companies"))
     if request.method == "POST":
+        name = request.form.get("name", "").strip()
+        if not name:
+            flash("Unternehmensname ist ein Pflichtfeld.", "error")
+            return redirect(url_for("edit_company", cid=cid))
         models.update_target_company(cid, {
-            "name": request.form["name"],
+            "name": name,
             "city": request.form.get("city", ""),
             "country": request.form.get("country", "Deutschland"),
             "strategy": request.form.get("strategy", "de_remote"),
@@ -304,9 +331,14 @@ def applications_list():
 @app.route("/applications/new", methods=["GET", "POST"])
 def new_application():
     if request.method == "POST":
+        company_name = request.form.get("company_name", "").strip()
+        position = request.form.get("position", "").strip()
+        if not company_name or not position:
+            flash("Unternehmen und Position sind Pflichtfelder.", "error")
+            return redirect(url_for("new_application"))
         app_id = models.create_application({
-            "company_name": request.form["company_name"],
-            "position": request.form["position"],
+            "company_name": company_name,
+            "position": position,
             "job_description": request.form.get("job_description", ""),
             "contact_email": request.form.get("contact_email", ""),
             "language": request.form.get("language", "de"),
@@ -329,9 +361,14 @@ def edit_application(app_id):
         flash("Bewerbung nicht gefunden.", "error")
         return redirect(url_for("applications_list"))
     if request.method == "POST":
+        company_name = request.form.get("company_name", "").strip()
+        position = request.form.get("position", "").strip()
+        if not company_name or not position:
+            flash("Unternehmen und Position sind Pflichtfelder.", "error")
+            return redirect(url_for("edit_application", app_id=app_id))
         models.update_application(app_id, {
-            "company_name": request.form["company_name"],
-            "position": request.form["position"],
+            "company_name": company_name,
+            "position": position,
             "job_description": request.form.get("job_description", ""),
             "contact_email": request.form.get("contact_email", ""),
             "cover_letter": request.form.get("cover_letter", ""),
@@ -409,10 +446,14 @@ def ki_generator():
         if not p:
             flash("Bitte zuerst ein Profil anlegen.", "error")
             return redirect(url_for("ki_generator"))
+        job_description = request.form.get("job_description", "").strip()
+        if not job_description:
+            flash("Bitte eine Stellenbeschreibung eingeben.", "error")
+            return redirect(url_for("ki_generator"))
         job = {
             "company_name": request.form.get("company", ""),
             "position": request.form.get("position", ""),
-            "job_description": request.form["job_description"],
+            "job_description": job_description,
         }
         language = request.form.get("language", "de")
         tonality = request.form.get("tonality", "formal")
@@ -452,8 +493,11 @@ def new_interview():
         if not p:
             flash("Bitte zuerst ein Profil anlegen.", "error")
             return redirect(url_for("interview_list"))
-        company_name = request.form["company_name"]
-        position = request.form["position"]
+        company_name = request.form.get("company_name", "").strip()
+        position = request.form.get("position", "").strip()
+        if not company_name or not position:
+            flash("Unternehmen und Position sind Pflichtfelder.", "error")
+            return redirect(url_for("new_interview"))
         job_description = request.form.get("job_description", "")
         try:
             questions_json = generate_interview_questions(p, company_name, position, job_description)
@@ -521,4 +565,19 @@ def strategy():
 if __name__ == "__main__":
     models.init_db()
     seed_data.seed()
-    app.run(debug=True, host="0.0.0.0", port=5000)
+
+    flask_debug = os.getenv("FLASK_DEBUG", "0") == "1"
+    flask_host = os.getenv("FLASK_HOST", "127.0.0.1")
+    flask_port = int(os.getenv("FLASK_PORT", "5000"))
+
+    if flask_debug and flask_host != "127.0.0.1":
+        # Der Werkzeug-Debugger erlaubt im Fehlerfall das Ausführen beliebigen
+        # Codes im Browser. In Kombination mit einer Netzwerk-Bindung (statt
+        # nur localhost) ist das ein Sicherheitsrisiko für jeden im selben
+        # WLAN/Netzwerk. Debug-Modus wird deshalb hier zwangsweise deaktiviert.
+        print("WARNUNG: FLASK_DEBUG wurde deaktiviert, weil FLASK_HOST nicht auf "
+              "127.0.0.1 steht (Sicherheitsrisiko durch den Werkzeug-Debugger "
+              "im lokalen Netzwerk).")
+        flask_debug = False
+
+    app.run(debug=flask_debug, host=flask_host, port=flask_port)
