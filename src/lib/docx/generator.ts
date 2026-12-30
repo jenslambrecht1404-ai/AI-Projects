@@ -226,17 +226,15 @@ function buildTocSection(outline: BookOutline): Paragraph[] {
   ];
 
   // Introduction entry
-  items.push(
-    buildTocEntry("Einleitung", "", 1)
-  );
+  items.push(buildTocEntry("Einleitung", "", true));
 
   // Chapter entries
   outline.chapters.forEach((ch) => {
-    items.push(buildTocEntry(`Kapitel ${ch.number}: ${ch.title}`, `chapter-${ch.number}`, ch.number));
+    items.push(buildTocEntry(`Kapitel ${ch.number}: ${ch.title}`, `chapter-${ch.number}`, true));
   });
 
   // Conclusion entry
-  items.push(buildTocEntry("Schluss & Ausblick", "conclusion", outline.chapters.length + 1));
+  items.push(buildTocEntry("Schluss & Ausblick", "conclusion", true));
 
   // Page break after TOC
   items.push(new Paragraph({ children: [new PageBreak()] }));
@@ -244,8 +242,8 @@ function buildTocSection(outline: BookOutline): Paragraph[] {
   return items;
 }
 
-function buildTocEntry(title: string, anchor: string, level: number): Paragraph {
-  const isSubItem = level > 1 && !title.startsWith("Kapitel");
+function buildTocEntry(title: string, anchor: string, isTopLevel: boolean): Paragraph {
+  const isSubItem = !isTopLevel;
 
   return new Paragraph({
     spacing: { after: 120 },

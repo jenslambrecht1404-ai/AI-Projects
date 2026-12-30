@@ -1,36 +1,83 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Workbook & Buch Generator
 
-## Getting Started
+Verwandelt unstrukturierte Transkripte automatisiert in professionell
+formatierte Word-Dokumente (.docx) — inklusive Diagrammen, Infografiken und
+kapitelweise generiertem Hörbuch-Audio, alles im konfigurierbaren Corporate
+Design.
 
-First, run the development server:
+## Funktionsweise
+
+1. Transkript hochladen (`.txt`, `.md`, `.vtt`, `.srt`, max. 2MB)
+2. Claude analysiert das Transkript und erstellt eine Buchstruktur (Kapitel,
+   Kernpunkte, Diagrammtyp pro Kapitel)
+3. Jedes Kapitel wird gestreamt als Fließtext geschrieben
+4. Parallel dazu: ein Diagramm und optional eine Infografik pro Kapitel
+   (gerendert direkt via `node-canvas`, siehe unten) sowie ein Hörbuch-MP3
+   via ElevenLabs
+5. Alles wird zu einem `.docx` mit klickbarem Inhaltsverzeichnis,
+   Kapitel-Bookmarks und fester Fußzeile zusammengebaut
+
+Der Fortschritt wird live per Server-Sent Events an die UI gestreamt.
+
+## Setup
 
 ```bash
+cp .env.example .env.local
+# .env.local ausfüllen — mindestens ANTHROPIC_API_KEY ist Pflicht
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Dann `http://localhost:3000` öffnen.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### Umgebungsvariablen
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Variable | Pflicht | Zweck |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | Ja | Textgenerierung (Claude) |
+| `ELEVENLABS_API_KEY` | Nein | Hörbuch-Audio. Ohne Key: stiller Platzhalter |
+| `ELEVENLABS_VOICE_ID` | Nein | Geklonte Stimme. Ohne Angabe: Standardstimme |
+| `ELEVENLABS_MODEL_ID` | Nein | TTS-Modell, Default: `eleven_multilingual_v2` |
+| `NAPKIN_API_KEY` | Nein | Noch ohne Wirkung — siehe unten |
+| `NANO_BANANA_API_KEY` | Nein | Noch ohne Wirkung — siehe unten |
+| `OUTPUT_DIR` | Nein | Ablageort generierter Dateien, Default `output` |
 
-## Learn More
+Siehe `/api/health` für einen schnellen Status-Check, welche Keys erkannt
+wurden.
 
-To learn more about Next.js, take a look at the following resources:
+### Diagramme & Infografiken: aktueller Stand
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Napkin AI und Google Nano Banana 2 haben (Stand jetzt) keine öffentliche
+API. Diagramme und Infografiken werden deshalb direkt serverseitig über
+`node-canvas` gerendert — Diagramm-Inhalte werden aus der von Claude
+generierten Kapitel-Beschreibung abgeleitet, nicht aus festen Vorlagen.
+Sobald eine echte API verfügbar ist, ersetzt ein HTTP-Call in
+`src/lib/adapters/napkin-adapter.ts` bzw. `nano-banana-adapter.ts` die
+Canvas-Logik — der Rest der App bleibt unverändert.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Corporate Design anpassen
 
-## Deploy on Vercel
+Alles Branding-Relevante liegt zentral in `src/lib/config.ts`:
+Farben, Schriftarten, Firmenname/Website (für Deckblatt & Fußzeile),
+Seitenränder im `.docx`.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Deployment
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Vorbereitet für **Railway** (`railway.json`, `nixpacks.toml` — Letzteres
+installiert die Systembibliotheken, die `canvas` zum Bauen braucht).
+Railway läuft als dauerhafter `next start`-Prozess ohne Timeout-Limit, was
+für mehrminütige Generierungsläufe wichtig ist.
+
+```bash
+# Health-Check nach Deployment:
+curl https://<deine-domain>/api/health
+```
+
+## Technik
+
+Next.js 16 (App Router) · TypeScript · Tailwind CSS · `docx` (Word-Export)
+· `node-canvas` (Diagramme/Infografiken) · Anthropic SDK · ElevenLabs API
+
+Keine Authentifizierung eingebaut — als internes Tool für eine Person
+gedacht. Bei Anbindung an externe Systeme (Automatisierungen, andere
+Services) sollte vor dem Deployment ein Zugriffsschutz ergänzt werden.

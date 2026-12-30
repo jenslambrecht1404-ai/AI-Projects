@@ -1,8 +1,12 @@
 /**
  * Napkin AI Adapter
  *
- * Currently backed by Mermaid.js (server-side rendering via mermaid + canvas).
- * When Napkin AI releases a public API, replace the `generateDiagram` implementation
+ * Napkin AI has no public API yet, so this renders a simple branded
+ * box-and-arrow diagram directly via node-canvas. Step labels are derived
+ * from the chapter-specific `description` Claude generated — NOT from a
+ * generic template — so the diagram actually reflects the chapter.
+ *
+ * When Napkin AI releases a public API, replace `generateDiagram`'s body
  * with an HTTP call to the Napkin API — the rest of the app stays untouched.
  */
 
@@ -20,63 +24,32 @@ export interface DiagramResult {
   altText: string;
 }
 
+const TYPE_FALLBACK_STEPS: Record<DiagramRequest["type"], string[]> = {
+  flowchart: ["Start", "Analyse", "Verarbeitung", "Ergebnis"],
+  sequence: ["Anfrage", "Verarbeiten", "Antwort", "Abschluss"],
+  mindmap: ["Konzept A", "Konzept B", "Konzept C", "Konzept D"],
+  process: ["Start", "Entscheidung", "Aktion", "Ende"],
+};
+
 /**
- * Generates a Mermaid diagram definition from a natural-language description.
- * In a real Napkin AI integration this would be a single API call.
+ * Splits the chapter-specific diagram description into up to 4 short step
+ * labels. Falls back to generic, type-appropriate labels only when the
+ * description is empty or can't be split into distinct parts.
  */
-function buildMermaidDefinition(req: DiagramRequest): string {
-  const safeTitle = req.title.replace(/"/g, "'");
+function deriveSteps(req: DiagramRequest): string[] {
+  const cleaned = req.description.replace(/\s+/g, " ").trim();
+  if (cleaned.length > 0) {
+    const parts = cleaned
+      .split(/,|;|\.(?!\d)| und | dann | sowie | danach | anschließend /i)
+      .map((p) => p.trim())
+      .filter((p) => p.length > 1)
+      .slice(0, 4);
 
-  switch (req.type) {
-    case "flowchart":
-      return `flowchart TD
-    A["${safeTitle}"] --> B["Schritt 1\\nAnalyse"]
-    B --> C["Schritt 2\\nVerarbeitung"]
-    C --> D["Schritt 3\\nErgebnis"]
-    D --> E["Abschluss"]
-    style A fill:${CORPORATE_CONFIG.colors.primary},color:${CORPORATE_CONFIG.colors.white},stroke:${CORPORATE_CONFIG.colors.secondary}
-    style E fill:${CORPORATE_CONFIG.colors.secondary},color:${CORPORATE_CONFIG.colors.text},stroke:${CORPORATE_CONFIG.colors.primary}`;
-
-    case "sequence":
-      return `sequenceDiagram
-    participant A as Akteur A
-    participant B as "${safeTitle}"
-    participant C as Akteur C
-    A->>B: Anfrage senden
-    B->>C: Verarbeiten
-    C-->>B: Antwort
-    B-->>A: Ergebnis`;
-
-    case "mindmap":
-      return `mindmap
-  root((${safeTitle}))
-    Konzept A
-      Detail 1
-      Detail 2
-    Konzept B
-      Detail 3
-      Detail 4
-    Konzept C
-      Detail 5`;
-
-    case "process":
-    default:
-      return `flowchart LR
-    A([Start]) --> B["${safeTitle}"]
-    B --> C{Entscheidung}
-    C -->|Ja| D["Aktion A"]
-    C -->|Nein| E["Aktion B"]
-    D --> F([Ende])
-    E --> F
-    style A fill:${CORPORATE_CONFIG.colors.primary},color:${CORPORATE_CONFIG.colors.white}
-    style F fill:${CORPORATE_CONFIG.colors.secondary},color:${CORPORATE_CONFIG.colors.text}`;
+    if (parts.length >= 2) return parts;
   }
+  return TYPE_FALLBACK_STEPS[req.type];
 }
 
-/**
- * Renders a Mermaid diagram to a PNG buffer using the mermaid CLI approach.
- * Falls back to a styled placeholder SVG if rendering fails.
- */
 export async function generateDiagram(req: DiagramRequest): Promise<DiagramResult> {
   // TODO: Replace with Napkin AI API call when available:
   // const response = await fetch("https://api.napkin.ai/v1/diagram", {
@@ -86,8 +59,8 @@ export async function generateDiagram(req: DiagramRequest): Promise<DiagramResul
   // });
 
   try {
-    const definition = buildMermaidDefinition(req);
-    const imageBuffer = await renderMermaidToPng(definition, req.title);
+    const steps = deriveSteps(req);
+    const imageBuffer = await renderStepDiagram(req.title, steps);
     return {
       imageBuffer,
       mimeType: "image/png",
@@ -106,19 +79,18 @@ export async function generateDiagram(req: DiagramRequest): Promise<DiagramResul
   }
 }
 
-async function renderMermaidToPng(definition: string, title: string): Promise<Buffer> {
-  // Use mermaid's built-in CLI via a simple SVG-based approach
+async function renderStepDiagram(title: string, steps: string[]): Promise<Buffer> {
   const { createCanvas } = await import("canvas");
   const width = 800;
   const height = 400;
   const canvas = createCanvas(width, height);
   const ctx = canvas.getContext("2d");
 
-  // Draw styled background
+  // Background
   ctx.fillStyle = CORPORATE_CONFIG.colors.white;
   ctx.fillRect(0, 0, width, height);
 
-  // Draw header bar
+  // Header bar
   ctx.fillStyle = CORPORATE_CONFIG.colors.primary;
   ctx.fillRect(0, 0, width, 50);
 
@@ -126,10 +98,10 @@ async function renderMermaidToPng(definition: string, title: string): Promise<Bu
   ctx.fillStyle = CORPORATE_CONFIG.colors.white;
   ctx.font = "bold 20px Arial";
   ctx.textAlign = "center";
-  ctx.fillText(title, width / 2, 33);
+  const truncTitle = title.length > 60 ? title.substring(0, 58) + "…" : title;
+  ctx.fillText(truncTitle, width / 2, 33);
 
-  // Draw diagram representation
-  drawSimpleFlowchart(ctx, width, height, definition);
+  drawStepChain(ctx, width, height, steps);
 
   // Footer
   ctx.fillStyle = CORPORATE_CONFIG.colors.secondary;
@@ -138,52 +110,91 @@ async function renderMermaidToPng(definition: string, title: string): Promise<Bu
   return canvas.toBuffer("image/png");
 }
 
-function drawSimpleFlowchart(
+function drawStepChain(
   ctx: ReturnType<ReturnType<typeof import("canvas").createCanvas>["getContext"]>,
   width: number,
   height: number,
-  definition: string
+  steps: string[]
 ) {
   const colors = CORPORATE_CONFIG.colors;
-  const steps = extractStepsFromDefinition(definition);
-  const boxWidth = 140;
-  const boxHeight = 50;
-  const startX = 60;
+  const count = steps.length;
+  const gap = 24;
+  const startX = 40;
+  const boxWidth = Math.min(160, (width - startX * 2 - gap * (count - 1)) / count);
+  const boxHeight = 60;
   const centerY = (height + 50) / 2;
 
   steps.forEach((step, i) => {
-    const x = startX + i * (boxWidth + 40);
+    const x = startX + i * (boxWidth + gap);
     const y = centerY - boxHeight / 2;
 
     // Box
-    ctx.fillStyle = i === 0 ? colors.primary : i === steps.length - 1 ? colors.secondary : colors.accent;
+    ctx.fillStyle = i === 0 ? colors.primary : i === count - 1 ? colors.secondary : colors.accent;
     roundedRect(ctx, x, y, boxWidth, boxHeight, 8);
 
-    // Arrow
-    if (i < steps.length - 1) {
+    // Arrow to next box
+    if (i < count - 1) {
       ctx.strokeStyle = colors.primary;
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(x + boxWidth, centerY);
-      ctx.lineTo(x + boxWidth + 40, centerY);
+      ctx.lineTo(x + boxWidth + gap, centerY);
       ctx.stroke();
 
-      // Arrowhead
       ctx.fillStyle = colors.primary;
       ctx.beginPath();
-      ctx.moveTo(x + boxWidth + 40, centerY - 6);
-      ctx.lineTo(x + boxWidth + 40, centerY + 6);
-      ctx.lineTo(x + boxWidth + 52, centerY);
+      ctx.moveTo(x + boxWidth + gap - 10, centerY - 6);
+      ctx.lineTo(x + boxWidth + gap - 10, centerY + 6);
+      ctx.lineTo(x + boxWidth + gap, centerY);
       ctx.fill();
     }
 
-    // Label
+    // Label — wrapped onto up to 2 lines so longer phrases stay legible
     ctx.fillStyle = colors.white;
     ctx.font = "bold 12px Arial";
     ctx.textAlign = "center";
-    const label = step.length > 16 ? step.substring(0, 14) + "…" : step;
-    ctx.fillText(label, x + boxWidth / 2, centerY + 5);
+    const lines = wrapLabel(ctx, step, boxWidth - 16);
+    const lineHeight = 14;
+    const totalHeight = lines.length * lineHeight;
+    lines.forEach((line, li) => {
+      ctx.fillText(line, x + boxWidth / 2, centerY - totalHeight / 2 + lineHeight * (li + 1) - 3);
+    });
   });
+}
+
+function wrapLabel(
+  ctx: ReturnType<ReturnType<typeof import("canvas").createCanvas>["getContext"]>,
+  text: string,
+  maxWidth: number
+): string[] {
+  const words = text.split(" ");
+  const lines: string[] = [];
+  let current = "";
+
+  for (const word of words) {
+    const candidate = current ? `${current} ${word}` : word;
+    if (ctx.measureText(candidate).width <= maxWidth || !current) {
+      current = candidate;
+    } else {
+      lines.push(current);
+      current = word;
+    }
+    if (lines.length === 2) break;
+  }
+  if (current && lines.length < 2) lines.push(current);
+
+  // Truncate an overlong final line/word with an ellipsis rather than
+  // letting it visually overflow the box (common with long German words).
+  const last = lines[lines.length - 1];
+  if (last && ctx.measureText(last).width > maxWidth) {
+    let truncated = last;
+    while (truncated.length > 1 && ctx.measureText(truncated + "…").width > maxWidth) {
+      truncated = truncated.slice(0, -1);
+    }
+    lines[lines.length - 1] = truncated + "…";
+  }
+
+  return lines.length > 0 ? lines : [text.slice(0, 12)];
 }
 
 function roundedRect(
@@ -207,10 +218,3 @@ function roundedRect(
   ctx.closePath();
   ctx.fill();
 }
-
-function extractStepsFromDefinition(definition: string): string[] {
-  const matches = definition.match(/\["([^"]+)"\]/g) || [];
-  const steps = matches.map((m) => m.replace(/\["|"\]/g, "").replace(/\\n.*/g, "")).slice(0, 4);
-  return steps.length > 0 ? steps : ["Start", "Prozess", "Analyse", "Ergebnis"];
-}
-

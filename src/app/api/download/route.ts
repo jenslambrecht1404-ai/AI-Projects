@@ -5,7 +5,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { readFile, stat } from "fs/promises";
-import { join } from "path";
+import { resolve, sep } from "path";
 
 export const runtime = "nodejs";
 
@@ -18,15 +18,24 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Missing jobId or file parameter" }, { status: 400 });
   }
 
-  // Sanitize path to prevent directory traversal
+  // Strip to a safe character set first (defense in depth)...
   const safeJobId = jobId.replace(/[^a-zA-Z0-9-]/g, "");
   const safeFile = file.replace(/[^a-zA-Z0-9._\-äöüßÄÖÜ]/g, "");
 
-  if (!safeJobId || !safeFile) {
+  if (!safeJobId || !safeFile || safeJobId === "." || safeJobId === ".." || safeFile === "." || safeFile === "..") {
     return NextResponse.json({ error: "Invalid path" }, { status: 400 });
   }
 
-  const filePath = join(process.cwd(), "output", safeJobId, safeFile);
+  // ...then verify the resolved path actually stays inside the output
+  // root, rather than trusting the character filter alone. This is the
+  // real guarantee against path traversal — the regex above is just a
+  // first pass that happens to make the rest of this unreachable today,
+  // but a future change to either filter shouldn't reopen the hole.
+  const outputRoot = resolve(/* turbopackIgnore: true */ process.cwd(), process.env.OUTPUT_DIR || "output");
+  const filePath = resolve(/* turbopackIgnore: true */ outputRoot, safeJobId, safeFile);
+  if (filePath !== outputRoot && !filePath.startsWith(outputRoot + sep)) {
+    return NextResponse.json({ error: "Invalid path" }, { status: 400 });
+  }
 
   try {
     await stat(filePath); // Check existence

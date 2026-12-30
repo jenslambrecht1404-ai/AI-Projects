@@ -140,15 +140,21 @@ async function renderInfographic(req: InfographicRequest): Promise<Buffer> {
     // Point text
     ctx.fillStyle = CORP.text;
     ctx.font = "13px Arial";
+    const maxLineWidth = cardWidth - 24;
     const words = point.split(" ");
     let line = "";
     let lineY = y + 58;
     for (const word of words) {
-      const testLine = line + (line ? " " : "") + word;
+      // A single word wider than the card (common with long German
+      // compounds) would otherwise overflow into the neighboring card —
+      // truncate it with an ellipsis instead.
+      const fittedWord =
+        ctx.measureText(word).width > maxLineWidth ? truncateToWidth(ctx, word, maxLineWidth) : word;
+      const testLine = line + (line ? " " : "") + fittedWord;
       const metrics = ctx.measureText(testLine);
-      if (metrics.width > cardWidth - 24 && line) {
+      if (metrics.width > maxLineWidth && line) {
         ctx.fillText(line, x + 18, lineY);
-        line = word;
+        line = fittedWord;
         lineY += 17;
         if (lineY > y + cardHeight - 8) break;
       } else {
@@ -164,13 +170,27 @@ async function renderInfographic(req: InfographicRequest): Promise<Buffer> {
   ctx.fillStyle = CORP.secondary;
   ctx.font = "12px Arial";
   ctx.textAlign = "center";
-  ctx.fillText(`© ${CORPORATE_CONFIG.company.copyrightHolder}  •  ${req.title}`, width / 2, height - 10);
+  const footerText = `© ${CORPORATE_CONFIG.company.copyrightHolder}  •  ${req.title}`;
+  ctx.fillText(truncateToWidth(ctx, footerText, width - 40), width / 2, height - 10);
 
   // Bottom accent line
   ctx.fillStyle = CORP.secondary;
   ctx.fillRect(0, height - 4, width, 4);
 
   return canvas.toBuffer("image/png");
+}
+
+function truncateToWidth(
+  ctx: ReturnType<ReturnType<typeof import("canvas").createCanvas>["getContext"]>,
+  text: string,
+  maxWidth: number
+): string {
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  let truncated = text;
+  while (truncated.length > 1 && ctx.measureText(truncated + "…").width > maxWidth) {
+    truncated = truncated.slice(0, -1);
+  }
+  return truncated + "…";
 }
 
 function drawRoundedRect(

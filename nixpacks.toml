@@ -1,0 +1,19 @@
+# Railway/Nixpacks build config.
+#
+# `canvas` (used for server-side diagram + infographic rendering) is a
+# native addon that needs system graphics libraries at build time. Without
+# this, the default Nixpacks Node builder does NOT include them — `npm
+# install` either fails outright, or (depending on the canvas version's
+# fallback behavior) silently produces a broken binary. Either way, every
+# chapter's diagram and infographic generation fails in production while
+# the rest of the app (text + audio) keeps working — a core feature
+# missing with no obvious error.
+[phases.setup]
+nixPkgs = [
+  "pkg-config",
+  "cairo",
+  "pango",
+  "libjpeg",
+  "giflib",
+  "librsvg",
+]

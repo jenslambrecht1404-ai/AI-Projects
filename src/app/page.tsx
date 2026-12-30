@@ -15,11 +15,32 @@ export default function Home() {
   const [isGenerating, setIsGenerating] = useState(false);
   const [formDataForGeneration, setFormDataForGeneration] = useState<FormData | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  const [fileError, setFileError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const audienceLevels: AudienceLevel[] = ["Einsteiger", "Gemischt", "Fortgeschrittene"];
+  const ALLOWED_EXTENSIONS = [".txt", ".md", ".vtt", ".srt"];
+  const MAX_FILE_BYTES = 2 * 1024 * 1024; // 2MB, matches the server-side limit
 
+  // The `accept` attribute on the file input only filters the native file
+  // picker dialog — it does nothing for drag-and-drop, which bypasses it
+  // entirely. Without this check, dropping any file (a video, a .docx,
+  // anything) went straight into the upload with no feedback.
   function handleFileChange(file: File) {
+    const hasValidExtension = ALLOWED_EXTENSIONS.some((ext) => file.name.toLowerCase().endsWith(ext));
+    if (!hasValidExtension) {
+      setFileError(`Nicht unterstützter Dateityp. Erlaubt: ${ALLOWED_EXTENSIONS.join(", ")}`);
+      return;
+    }
+    if (file.size > MAX_FILE_BYTES) {
+      setFileError(`Datei zu groß (max. ${MAX_FILE_BYTES / 1024 / 1024}MB).`);
+      return;
+    }
+    if (file.size === 0) {
+      setFileError("Die Datei ist leer.");
+      return;
+    }
+    setFileError(null);
     setTranscriptFile(file);
   }
 
@@ -49,6 +70,7 @@ export default function Home() {
     setIsGenerating(false);
     setFormDataForGeneration(null);
     setTranscriptFile(null);
+    setFileError(null);
     setBookTitle("");
     setSubtitle("");
   }
@@ -94,7 +116,7 @@ export default function Home() {
                 ref={fileInputRef}
                 type="file"
                 className="hidden"
-                accept=".txt,.md,.vtt,.srt"
+                accept={ALLOWED_EXTENSIONS.join(",")}
                 onChange={(e) => e.target.files?.[0] && handleFileChange(e.target.files[0])}
               />
               {transcriptFile ? (
@@ -110,10 +132,13 @@ export default function Home() {
                   <div className="text-3xl mb-2">📄</div>
                   <p className="font-semibold text-slate-700">Transkript hier ablegen</p>
                   <p className="text-sm text-slate-400 mt-1">oder klicken zum Auswählen</p>
-                  <p className="text-xs text-slate-300 mt-2">.txt · .md · .vtt · .srt</p>
+                  <p className="text-xs text-slate-300 mt-2">{ALLOWED_EXTENSIONS.join(" · ")}</p>
                 </div>
               )}
             </div>
+            {fileError && (
+              <p className="text-sm text-red-600 mt-2">{fileError}</p>
+            )}
           </section>
 
           {/* Metadata Section */}
